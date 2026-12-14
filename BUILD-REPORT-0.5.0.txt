@@ -1,0 +1,57 @@
+ATL WebOS 0.5.0 USB-first bootstrap and storage validation report
+
+Scope
+-----
+Source update based on the supplied ATL WebOS 0.2.224 source plus the previously prepared 0.4.0 Root Performance Edition changes. This is a source/build-workflow deliverable. No ARM32 IPK or runtime binary was built in this x86_64 execution environment.
+
+USB-first architecture implemented
+-----------------------------------
+- The default USB-first build emits a minimal internal webOS bootstrap IPK, atl-manager32.tar.gz plus SHA-256, and atl-runtime32.tar.gz plus SHA-256.
+- The manager archive contains the bundled Python 3.13 runtime, manager Python modules, GTK/Wayland UI, xdgshim, and native manager/video helpers. The bootstrap verifies SHA-256, limits archive paths to manager/, rejects symlinks and special tar entries, checks free space, extracts to a staging directory on USB, and creates internal D/bin symlinks to the USB files.
+- The small atl-root-agent.sh remains inside the internal bootstrap so its app-root identity is not changed by symlink resolution. If the USB mount is noexec, the bootstrap asks the Homebrew Channel root service to remount only the selected exact USB mount with exec, then retries Python.
+- The ART runtime remains a separate flattened bundle. The Storage page validates checksum, paths, file types, required runtime files and available space; checks execution from the selected USB partition; extracts to staging; and atomically switches the manager's rt/ link with rollback.
+- New APK upload/download staging and app.apk payloads use USB after the runtime is active. Per-app webOS launcher wrappers and some native/cache/app-private state remain internal where required by the existing jail design.
+- The USB manager archive and runtime archive are both flattened to regular files/directories for NTFS/FAT/exFAT compatibility. The flattener rejects links escaping the source tree and enforces entry/size limits.
+- The internal package's bin/ directory is writable so the bootstrap can create and refresh the external manager symlinks. License notices are moved into the external manager bundle in USB-first mode.
+
+Performance architecture and limits
+-----------------------------------
+- Existing ATL design compiles APK DEX during installation, using the APK baseline profile for hot startup code when available. The ARM runtime build recreates the ART boot image. TV and Phone profiles use Skia GPU drawing, hardware video decode and LG's A/V pipeline; Compatibility is a fallback.
+- The source contains full-process telemetry for ATL, xdgshim and atlvdec, memory pressure/PSI metrics, launch phase timing, frame-gap counters when exposed, 30-second sampling, Root Edition Adaptive nice scheduling and safe opt-in Auto reclaim.
+- This update does not convert ATL into a native Android OS. Android code still runs on ART while Android APIs are mapped to GTK/Wayland and LG webOS services. This source change does not modify ART internals, bionic, Skia, FFmpeg, atlvdec firmware interfaces or the TV's GPU driver. No zero-lag or measured FPS claim is made.
+- USB-first solves internal storage pressure, not raw speed. A slow flash drive can make cold starts and cache access slower than internal eMMC. Prefer a fast USB 3 SSD.
+
+Automated checks
+----------------
+PASS: tests/test_remote_settings.py
+PASS: tests/test_performance.py
+PASS: tests/test_root_integration.py
+PASS: tests/test_auto_reclaim.py
+PASS: tests/test_report.py
+PASS: tests/test_usb_runtime.py
+PASS: tests/test_usb_bootstrap.py
+PASS: Python py_compile for nrmgr.py, bootstrap tests, runtime tests, flattener and IPK packager
+PASS: bash -n manager/build/build.sh and .github/scripts/release.sh
+PASS: sh -n manager/build/manager/run and atl-root-agent.sh
+PASS: USB archive path/type filters accept a regular manager archive and reject traversal/symlinks
+PASS: Python preserves the internal symlink path as __file__, allowing nrmgr.py to calculate the internal manager D/ folder correctly
+PASS: USB flattener expands file and directory symlinks and rejects a link escaping its bundle tree
+
+Not built or verified
+---------------------
+- No new .ipk, atl-manager32.tar.gz or atl-runtime32.tar.gz was produced in this environment; those are outputs of the ARM GitHub Actions build.
+- No full ART/ATL/FFmpeg/Skia/bionic ARM rebuild was executed here. The repository's official build workflow requires a writable GitHub fork and its ubuntu-24.04-arm runner with native AArch32 and the Debian armel Docker build environment.
+- No physical LG TV install test was performed. The minimal IPK's exact final byte size, webOS install success, USB mount exec behavior, user/group access across the app jail and actual app launch must be verified on the TV.
+- No real cold/warm startup, input-to-frame latency, sustained FPS, video decode throughput, thermal stability or app switching benchmark was collected.
+
+Device safety
+-------------
+- Keep the old working ATL app and a copy of app data until USB-first has been tested.
+- webOS still registers the tiny bootstrap and per-app wrappers internally; there is no supported install-location parameter for moving the webOS app registration itself to USB.
+- Keep the USB drive connected whenever the manager or Android apps run. Removal causes broken symlinks and failed launches.
+- Root Edition is optional. Its USB noexec action is scoped to one verified /tmp/usb/<device>/<partition> mount. It does not change CPU clocks, governors, OOM scores, cgroups, affinity, firmware or system partitions.
+- Do not install the earlier 0.3.0 IPK as if it contained the full 0.4/0.5 source changes; it reused the 0.2.183 runtime.
+
+Build path
+----------
+See BUILD-HOWTO.md. Fork the complete source to a writable GitHub repository, enable Actions, run Actions > Build ATL WebOS in USB-first mode, and wait for the workflow to produce the IPK and both USB archives with checksums. Test the prerelease on the TV before publishing it.
