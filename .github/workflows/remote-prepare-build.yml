@@ -1,0 +1,76 @@
+name: Prepare ATL 0.5.0 and build USB-first packages
+run-name: ATL 0.5.0 source preparation + ARM build
+on:
+  push:
+    branches: [main]
+    paths:
+      - "overlay/part-*.b64"
+      - ".github/workflows/remote-prepare-build.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: atl-050-source-and-build
+  cancel-in-progress: false
+jobs:
+  prepare-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out your build repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: \${{ github.token }}
+      - name: Reconstruct and verify ATL 0.5.0 source
+        env:
+          BASE: f23d5815f0698d632364dac371758394933afb5d
+          PATCH_SHA256: 8e071fc76f1c1ade2d27b44c91fc116eb6bc4a9b7d5000f7eca31546ac206d97
+        run: |
+          set -euo pipefail
+          test "$(find overlay -maxdepth 1 -type f -name 'part-*.b64' | wc -l)" -eq 8
+          mkdir -p "$RUNNER_TEMP/atl-source"
+          git fetch --no-tags --depth=1 https://github.com/sarahahzub/WebOS-ATL.git "$BASE"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/atl-source"
+          cat overlay/part-*.b64 | base64 -d > "$RUNNER_TEMP/atl-overlay.patch.xz"
+          xz -t "$RUNNER_TEMP/atl-overlay.patch.xz"
+          xz -dc "$RUNNER_TEMP/atl-overlay.patch.xz" > "$RUNNER_TEMP/atl-overlay.patch"
+          echo "$PATCH_SHA256  $RUNNER_TEMP/atl-overlay.patch" | sha256sum -c -
+          git -C "$RUNNER_TEMP/atl-source" apply --check "$RUNNER_TEMP/atl-overlay.patch"
+          git -C "$RUNNER_TEMP/atl-source" apply "$RUNNER_TEMP/atl-overlay.patch"
+          rm -rf overlay
+          cp -a "$RUNNER_TEMP/atl-source/." .
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Build ATL WebOS 0.5.0 USB-first Root Performance Edition"
+          git push origin HEAD:main
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          {
+            echo "### ATL 0.5.0 source prepared"
+            echo "Base: \`$BASE\`"
+            echo "Overlay SHA-256: \`$PATCH_SHA256\`"
+            echo "Source commit: \`$(git rev-parse HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Start the official ARM32 runtime and USB-first IPK workflow
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            --field version=0.5.0 \
+            --field package_mode=usb-first
+          for i in $(seq 1 30); do
+            RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --limit 10 \
+              --json databaseId,headSha,event,status \
+              --jq "[.[] | select(.headSha == \\"$SOURCE_SHA\\" and .event == \\"workflow_dispatch\\")][0].databaseId // empty")
+            [ -n "$RUN_ID" ] && break
+            sleep 5
+          done
+          [ -n "\${RUN_ID:-}" ] || { echo "::error::Could not find the dispatched build run"; exit 1; }
+          echo "Build run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          echo "BUILD_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
+          echo "### ARM32 runtime + IPK build completed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" >> "$GITHUB_STEP_SUMMARY"
