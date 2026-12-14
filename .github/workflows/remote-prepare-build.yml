@@ -10,6 +10,7 @@ on:
 permissions:
   contents: write
   actions: write
+  workflows: write
 concurrency:
   group: atl-050-source-and-build
   cancel-in-progress: false
