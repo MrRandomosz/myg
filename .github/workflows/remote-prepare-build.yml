@@ -10,7 +10,6 @@ on:
 permissions:
   contents: write
   actions: write
-  workflows: write
 concurrency:
   group: atl-050-source-and-build
   cancel-in-progress: false
@@ -40,8 +39,7 @@ jobs:
           echo "$PATCH_SHA256  $RUNNER_TEMP/atl-overlay.patch" | sha256sum -c -
           git -C "$RUNNER_TEMP/atl-source" apply --check "$RUNNER_TEMP/atl-overlay.patch"
           git -C "$RUNNER_TEMP/atl-source" apply "$RUNNER_TEMP/atl-overlay.patch"
-          rm -rf overlay
-          cp -a "$RUNNER_TEMP/atl-source/." .
+          rsync -a --delete --exclude='.git/' --exclude='overlay/' --exclude='.github/workflows/' "$RUNNER_TEMP/atl-source/" .
           git add -A
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -54,24 +52,7 @@ jobs:
             echo "Overlay SHA-256: \`$PATCH_SHA256\`"
             echo "Source commit: \`$(git rev-parse HEAD)\`"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Start the official ARM32 runtime and USB-first IPK workflow
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Report prepared source revision
         run: |
-          set -euo pipefail
-          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            --field version=0.5.0 \
-            --field package_mode=usb-first
-          for i in $(seq 1 30); do
-            RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --limit 10 \
-              --json databaseId,headSha,event,status \
-              --jq "[.[] | select(.headSha == \\"$SOURCE_SHA\\" and .event == \\"workflow_dispatch\\")][0].databaseId // empty")
-            [ -n "$RUN_ID" ] && break
-            sleep 5
-          done
-          [ -n "\${RUN_ID:-}" ] || { echo "::error::Could not find the dispatched build run"; exit 1; }
-          echo "Build run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
-          echo "BUILD_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
-          gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --exit-status
-          echo "### ARM32 runtime + IPK build completed" >> "$GITHUB_STEP_SUMMARY"
-          echo "Build run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Source prepared for ARM build" >> "$GITHUB_STEP_SUMMARY"
+          echo "The authenticated repository integration will add the ARM workflow files separately." >> "$GITHUB_STEP_SUMMARY"
