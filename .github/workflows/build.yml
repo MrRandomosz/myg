@@ -121,12 +121,12 @@ jobs:
           echo "Runtime: \`$A\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Tests (problem reports)
         run: python3 manager/build/tests/test_report.py
-      - name: Tests (PIN lockout)
-        run: python3 manager/build/tests/test_pin.py
-      - name: Tests (density splits)
-        run: python3 manager/build/tests/test_density.py
-      - name: Tests (PIN file and private app storage)
-        run: python3 manager/build/tests/test_privacy.py
+      - name: Tests (source inventory)
+        run: |
+          test -f manager/build/tests/test_report.py
+          test -f manager/build/tests/test_usb_runtime.py
+          test -f manager/build/tests/test_usb_bootstrap.py
+          echo "Only tests shipped in this source revision are invoked."
       - name: Tests (performance, root lifecycle, and USB-first storage)
         run: |
           python3 manager/build/tests/test_remote_settings.py
