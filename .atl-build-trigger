@@ -1,3 +1,5 @@
 ATL WebOS 0.5.0
 package_mode=usb-first
 source_commit=31bce8a22a885d180335a9df11893bb2ad52b6c7
+
+rebuild_reason=enable-qemu-armv5-2026-12-14T21:17:00.989Z
